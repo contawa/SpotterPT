@@ -1,0 +1,2 @@
+# Librerías externas (tkinter ya viene incluido en Python)
+pyinstaller
