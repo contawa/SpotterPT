@@ -1,13 +1,17 @@
 import json
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
+import customtkinter as ctk
 
 try:
     from ptsl import open_engine
     PTSL_AVAILABLE = True
 except ImportError:
     PTSL_AVAILABLE = False
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
 
 CONFIG_PATH = Path.home() / ".spotterpt_config.json"
 
@@ -27,13 +31,22 @@ CONFIG_LABELS = {
     "Razones (ADR)": "razones_adr",
 }
 
+# Colores por categoría (color normal, hover)
+CATEGORY_COLORS = {
+    "FS": ("#1f6aa5", "#144870"),      # Azul
+    "CLOTH": ("#2e8b57", "#1e603b"),   # Verde
+    "PROP": ("#d97706", "#b45309"),    # Naranja
+    "MOV": ("#7c3aed", "#5b21b6"),     # Morado
+    "ADR": ("#dc2626", "#991b1b"),     # Rojo
+}
 
-class SpotterApp(tk.Tk):
+
+class SpotterApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("SpotterPT - ADR & Foley")
-        self.geometry("680x700")
-        self.minsize(600, 620)
+        self.geometry("720x740")
+        self.minsize(640, 660)
 
         self.config_data = self.load_config()
 
@@ -50,13 +63,14 @@ class SpotterApp(tk.Tk):
         self.adr_reason = tk.StringVar(value=self._first("razones_adr", "Ruido"))
         self.adr_line = tk.StringVar(value="")
 
-        # Variables de Configuración
+        # Variables de Configuración y UI
         self.cfg_category_label = tk.StringVar(value="Personajes (Foley y ADR)")
         self.cfg_new_item = tk.StringVar(value="")
-
-        # Vista previa y estado
+        self.always_on_top_var = tk.BooleanVar(value=True)
         self.preview_var = tk.StringVar(value="")
-        self.status_var = tk.StringVar(value=f"Config cargada: {CONFIG_PATH.name}")
+        self.status_var = tk.StringVar(value="Listo para hacer spotting")
+
+        self.attributes("-topmost", True)
 
         self._build_ui()
         self._bind_updates()
@@ -88,84 +102,137 @@ class SpotterApp(tk.Tk):
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo guardar la configuración:\n{e}")
 
+    def toggle_always_on_top(self):
+        state = self.always_on_top_var.get()
+        self.attributes("-topmost", state)
+        self.status_var.set("Ventana fija encima" if state else "Ventana normal")
+
     def _build_ui(self):
-        main = ttk.Frame(self, padding=12)
-        main.pack(fill="both", expand=True)
+        # --- Barra superior ---
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=16, pady=(12, 4))
 
-        # Pestañas Foley / ADR / Configuración
-        self.notebook = ttk.Notebook(main)
-        self.notebook.pack(fill="x", expand=False)
-        self.notebook.bind("<<NotebookTabChanged>>", lambda e: self.update_preview())
+        ctk.CTkLabel(
+            header,
+            text="SpotterPT",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(side="left")
 
-        self.foley_tab = ttk.Frame(self.notebook, padding=10)
-        self.adr_tab = ttk.Frame(self.notebook, padding=10)
-        self.config_tab = ttk.Frame(self.notebook, padding=10)
+        ctk.CTkLabel(
+            header,
+            text="  ADR & Foley",
+            font=ctk.CTkFont(size=13),
+            text_color="gray70",
+        ).pack(side="left", pady=(4, 0))
 
-        self.notebook.add(self.foley_tab, text="  Foley  ")
-        self.notebook.add(self.adr_tab, text="  ADR  ")
-        self.notebook.add(self.config_tab, text="  Configuración  ")
+        ctk.CTkSwitch(
+            header,
+            text="Siempre encima",
+            variable=self.always_on_top_var,
+            command=self.toggle_always_on_top,
+        ).pack(side="right")
+
+        # --- Pestañas ---
+        self.tabview = ctk.CTkTabview(self, command=self.update_preview)
+        self.tabview.pack(fill="x", padx=16, pady=(4, 8))
+
+        self.foley_tab = self.tabview.add("Foley")
+        self.adr_tab = self.tabview.add("ADR")
+        self.config_tab = self.tabview.add("Configuración")
 
         self._build_foley_tab()
         self._build_adr_tab()
         self._build_config_tab()
 
         # --- Vista previa ---
-        preview_frame = ttk.LabelFrame(main, text="Vista previa del Cue / Marcador", padding=10)
-        preview_frame.pack(fill="x", pady=(12, 8))
+        self.preview_frame = ctk.CTkFrame(self, border_width=2, border_color=CATEGORY_COLORS["FS"][0])
+        self.preview_frame.pack(fill="x", padx=16, pady=(4, 8))
 
-        preview_entry = ttk.Entry(
-            preview_frame,
+        ctk.CTkLabel(
+            self.preview_frame,
+            text="VISTA PREVIA DEL CUE / MARCADOR",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color="gray70",
+        ).pack(anchor="w", padx=12, pady=(6, 0))
+
+        self.preview_entry = ctk.CTkEntry(
+            self.preview_frame,
             textvariable=self.preview_var,
-            font=("Helvetica", 13, "bold"),
+            font=ctk.CTkFont(size=16, weight="bold"),
             state="readonly",
+            border_width=0,
+            fg_color="transparent",
         )
-        preview_entry.pack(fill="x")
+        self.preview_entry.pack(fill="x", padx=8, pady=(0, 6))
 
         # --- Botones de acción ---
-        actions = ttk.Frame(main)
-        actions.pack(fill="x", pady=(4, 10))
+        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions.pack(fill="x", padx=16, pady=(2, 8))
 
-        ttk.Button(actions, text="Crear Marcador (PT)", command=self.create_pt_marker).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Renombrar Clip (PT)", command=self.rename_pt_clip).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Copiar", command=self.copy_preview).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Limpiar", command=self.clear_fields).pack(side="right")
+        ctk.CTkButton(
+            actions, text="Crear Marcador (PT)", command=self.create_pt_marker, width=160
+        ).pack(side="left", padx=(0, 8))
 
-        # --- Historial rápido ---
-        hist_frame = ttk.LabelFrame(main, text="Historial de la sesión", padding=8)
-        hist_frame.pack(fill="both", expand=True)
+        ctk.CTkButton(
+            actions, text="Renombrar Clip (PT)", command=self.rename_pt_clip,
+            fg_color="#374151", hover_color="#4b5563", width=150
+        ).pack(side="left", padx=(0, 8))
 
-        self.history_list = tk.Listbox(hist_frame, height=6, font=("Courier", 11))
-        self.history_list.pack(side="left", fill="both", expand=True)
+        ctk.CTkButton(
+            actions, text="Copiar", command=self.copy_preview,
+            fg_color="#374151", hover_color="#4b5563", width=90
+        ).pack(side="left", padx=(0, 8))
 
-        scrollbar = ttk.Scrollbar(hist_frame, orient="vertical", command=self.history_list.yview)
-        scrollbar.pack(side="right", fill="y")
-        self.history_list.config(yscrollcommand=scrollbar.set)
+        ctk.CTkButton(
+            actions, text="Limpiar", command=self.clear_fields,
+            fg_color="transparent", border_width=1, text_color="gray80", width=80
+        ).pack(side="right")
 
-        # Barra de estado
-        status_bar = ttk.Label(main, textvariable=self.status_var, anchor="w", foreground="gray")
-        status_bar.pack(fill="x", pady=(6, 0))
+        # --- Historial ---
+        hist_label = ctk.CTkLabel(
+            self, text="HISTORIAL DE LA SESIÓN",
+            font=ctk.CTkFont(size=11, weight="bold"), text_color="gray70"
+        )
+        hist_label.pack(anchor="w", padx=20, pady=(4, 2))
 
-    def _add_quick_buttons(self, parent, label_text, var, options, allow_entry=False, max_cols=5):
-        row = ttk.Frame(parent)
+        self.history_box = ctk.CTkTextbox(self, height=110, font=ctk.CTkFont(family="Courier", size=12))
+        self.history_box.pack(fill="both", expand=True, padx=16, pady=(0, 6))
+        self.history_box.configure(state="disabled")
+
+        # --- Barra de estado ---
+        ctk.CTkLabel(
+            self, textvariable=self.status_var, font=ctk.CTkFont(size=11), text_color="gray65"
+        ).pack(anchor="w", padx=18, pady=(0, 8))
+
+    def _add_quick_buttons(self, parent, label_text, var, options, allow_entry=False, color_map=None, max_cols=5):
+        row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", pady=4)
 
-        ttk.Label(row, text=label_text, width=12, anchor="nw").pack(side="left", pady=3)
+        ctk.CTkLabel(row, text=label_text, width=95, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(
+            side="left", anchor="n", pady=4
+        )
 
         if allow_entry:
-            ttk.Entry(row, textvariable=var, width=14).pack(side="left", anchor="n", padx=(0, 8), pady=2)
+            ctk.CTkEntry(row, textvariable=var, width=115, height=28).pack(
+                side="left", anchor="n", padx=(0, 8), pady=2
+            )
 
-        btn_container = ttk.Frame(row)
+        btn_container = ctk.CTkFrame(row, fg_color="transparent")
         btn_container.pack(side="left", fill="x", expand=True)
 
         for idx, opt in enumerate(options):
             r = idx // max_cols
             c = idx % max_cols
-            ttk.Button(
+            fg, hover = color_map.get(opt, ("#2b2b2b", "#3f3f46")) if color_map else ("#2b2b2b", "#3f3f46")
+            ctk.CTkButton(
                 btn_container,
                 text=opt,
-                width=max(7, len(opt) + 1),
+                height=28,
+                width=max(65, len(opt) * 8 + 18),
+                fg_color=fg,
+                hover_color=hover,
                 command=lambda v=var, val=opt: v.set(val),
-            ).grid(row=r, column=c, padx=2, pady=2, sticky="w")
+            ).grid(row=r, column=c, padx=3, pady=3, sticky="w")
 
     def _build_foley_tab(self):
         for w in self.foley_tab.winfo_children():
@@ -173,7 +240,7 @@ class SpotterApp(tk.Tk):
 
         self._add_quick_buttons(
             self.foley_tab, "Categoría:", self.foley_cat,
-            ["FS", "CLOTH", "PROP", "MOV"]
+            ["FS", "CLOTH", "PROP", "MOV"], color_map=CATEGORY_COLORS
         )
         self._add_quick_buttons(
             self.foley_tab, "Personaje:", self.foley_char,
@@ -196,77 +263,78 @@ class SpotterApp(tk.Tk):
         for w in self.adr_tab.winfo_children():
             w.destroy()
 
+        adr_type_colors = {t: CATEGORY_COLORS["ADR"] for t in ["SYNC", "OFF", "EFFORT", "WALLA", "TV"]}
+
         self._add_quick_buttons(
             self.adr_tab, "Personaje:", self.adr_char,
             self.config_data["personajes"], allow_entry=True
         )
         self._add_quick_buttons(
             self.adr_tab, "Tipo:", self.adr_type,
-            ["SYNC", "OFF", "EFFORT", "WALLA", "TV"]
+            ["SYNC", "OFF", "EFFORT", "WALLA", "TV"], color_map=adr_type_colors
         )
         self._add_quick_buttons(
             self.adr_tab, "Razón:", self.adr_reason,
             self.config_data["razones_adr"], allow_entry=True
         )
 
-        line_row = ttk.Frame(self.adr_tab)
+        line_row = ctk.CTkFrame(self.adr_tab, fg_color="transparent")
         line_row.pack(fill="x", pady=(8, 4))
-        ttk.Label(line_row, text="Línea / Nota:", width=12, anchor="w").pack(side="left")
-        ttk.Entry(line_row, textvariable=self.adr_line).pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(line_row, text="Línea / Nota:", width=95, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left")
+        ctk.CTkEntry(line_row, textvariable=self.adr_line, placeholder_text="Texto del diálogo o nota...").pack(
+            side="left", fill="x", expand=True
+        )
 
     def _build_config_tab(self):
-        top = ttk.Frame(self.config_tab)
+        top = ctk.CTkFrame(self.config_tab, fg_color="transparent")
         top.pack(fill="x", pady=(0, 8))
 
-        ttk.Label(top, text="Lista a editar:").pack(side="left", padx=(0, 8))
-        combo = ttk.Combobox(
+        ctk.CTkLabel(top, text="Lista a editar:", font=ctk.CTkFont(weight="bold")).pack(side="left", padx=(0, 8))
+        ctk.CTkOptionMenu(
             top,
-            textvariable=self.cfg_category_label,
+            variable=self.cfg_category_label,
             values=list(CONFIG_LABELS.keys()),
-            state="readonly",
-            width=26,
-        )
-        combo.pack(side="left")
-        combo.bind("<<ComboboxSelected>>", lambda e: self._refresh_config_listbox())
+            command=lambda _: self._refresh_config_list(),
+            width=220,
+        ).pack(side="left")
 
-        # Agregar nuevo elemento
-        add_row = ttk.Frame(self.config_tab)
+        add_row = ctk.CTkFrame(self.config_tab, fg_color="transparent")
         add_row.pack(fill="x", pady=(0, 8))
 
-        entry = ttk.Entry(add_row, textvariable=self.cfg_new_item)
-        entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        entry = ctk.CTkEntry(add_row, textvariable=self.cfg_new_item, placeholder_text="Nuevo elemento...")
+        entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
         entry.bind("<Return>", lambda e: self._add_config_item())
 
-        ttk.Button(add_row, text="+ Agregar", command=self._add_config_item).pack(side="left")
+        ctk.CTkButton(add_row, text="+ Agregar", width=100, command=self._add_config_item).pack(side="left")
 
-        # Lista actual
-        list_frame = ttk.Frame(self.config_tab)
-        list_frame.pack(fill="both", expand=True)
+        self.cfg_scroll = ctk.CTkScrollableFrame(self.config_tab, height=130)
+        self.cfg_scroll.pack(fill="both", expand=True, pady=(0, 8))
 
-        self.cfg_listbox = tk.Listbox(list_frame, height=7, font=("Helvetica", 11))
-        self.cfg_listbox.pack(side="left", fill="both", expand=True)
+        ctk.CTkButton(
+            self.config_tab, text="Restaurar valores por defecto",
+            fg_color="transparent", border_width=1, text_color="gray80",
+            command=self._reset_config
+        ).pack(anchor="e")
 
-        sb = ttk.Scrollbar(list_frame, orient="vertical", command=self.cfg_listbox.yview)
-        sb.pack(side="right", fill="y")
-        self.cfg_listbox.config(yscrollcommand=sb.set)
-
-        # Botones de borrar / restaurar
-        bottom = ttk.Frame(self.config_tab)
-        bottom.pack(fill="x", pady=(8, 0))
-
-        ttk.Button(bottom, text="Eliminar seleccionado", command=self._remove_config_item).pack(side="left")
-        ttk.Button(bottom, text="Restaurar por defecto", command=self._reset_config).pack(side="right")
-
-        self._refresh_config_listbox()
+        self._refresh_config_list()
 
     def _current_cfg_key(self):
         return CONFIG_LABELS[self.cfg_category_label.get()]
 
-    def _refresh_config_listbox(self):
-        self.cfg_listbox.delete(0, tk.END)
+    def _refresh_config_list(self):
+        for w in self.cfg_scroll.winfo_children():
+            w.destroy()
+
         key = self._current_cfg_key()
         for item in self.config_data.get(key, []):
-            self.cfg_listbox.insert(tk.END, item)
+            row = ctk.CTkFrame(self.cfg_scroll, fg_color="transparent")
+            row.pack(fill="x", pady=2)
+            ctk.CTkLabel(row, text=item, anchor="w").pack(side="left", padx=6)
+            ctk.CTkButton(
+                row, text="✕", width=28, height=24,
+                fg_color="#7f1d1d", hover_color="#991b1b",
+                command=lambda val=item: self._remove_config_item(val)
+            ).pack(side="right", padx=4)
 
     def _add_config_item(self):
         val = self.cfg_new_item.get().strip()
@@ -276,29 +344,26 @@ class SpotterApp(tk.Tk):
         if val not in self.config_data[key]:
             self.config_data[key].append(val)
             self.save_config()
-            self._refresh_config_listbox()
+            self._refresh_config_list()
             self._build_foley_tab()
             self._build_adr_tab()
         self.cfg_new_item.set("")
 
-    def _remove_config_item(self):
-        sel = self.cfg_listbox.curselection()
-        if not sel:
-            return
+    def _remove_config_item(self, val):
         key = self._current_cfg_key()
-        idx = sel[0]
-        removed = self.config_data[key].pop(idx)
-        self.save_config()
-        self._refresh_config_listbox()
-        self._build_foley_tab()
-        self._build_adr_tab()
-        self.status_var.set(f"Eliminado: {removed}")
+        if val in self.config_data[key]:
+            self.config_data[key].remove(val)
+            self.save_config()
+            self._refresh_config_list()
+            self._build_foley_tab()
+            self._build_adr_tab()
+            self.status_var.set(f"Eliminado: {val}")
 
     def _reset_config(self):
         if messagebox.askyesno("Restaurar", "¿Volver todos los botones a los valores por defecto?"):
             self.config_data = {k: list(v) for k, v in DEFAULT_CONFIG.items()}
             self.save_config()
-            self._refresh_config_listbox()
+            self._refresh_config_list()
             self._build_foley_tab()
             self._build_adr_tab()
 
@@ -311,9 +376,9 @@ class SpotterApp(tk.Tk):
             var.trace_add("write", lambda *args: self.update_preview())
 
     def update_preview(self):
-        active_tab = self.notebook.index(self.notebook.select())
+        active_tab = self.tabview.get()
 
-        if active_tab == 1:  # ADR
+        if active_tab == "ADR":
             parts = [
                 "ADR",
                 self.adr_char.get().strip(),
@@ -323,18 +388,24 @@ class SpotterApp(tk.Tk):
             base = "_".join(p for p in parts if p)
             line = self.adr_line.get().strip()
             result = f'{base} - "{line}"' if line else base
-        else:  # Foley (o Config)
-            parts = [
-                self.foley_cat.get().strip(),
-                self.foley_char.get().strip(),
-            ]
-            if self.foley_cat.get() == "FS":
+            border_col = CATEGORY_COLORS["ADR"][0]
+        else:
+            cat = self.foley_cat.get().strip()
+            parts = [cat, self.foley_char.get().strip()]
+            if cat == "FS":
                 parts.extend([self.foley_surface.get().strip(), self.foley_shoe.get().strip()])
             if self.foley_prop.get().strip():
                 parts.append(self.foley_prop.get().strip())
             result = "_".join(p for p in parts if p)
+            border_col = CATEGORY_COLORS.get(cat, ("#1f6aa5",))[0]
 
         self.preview_var.set(result)
+        self.preview_frame.configure(border_color=border_col)
+
+    def _log_history(self, entry_text):
+        self.history_box.configure(state="normal")
+        self.history_box.insert("1.0", entry_text + "\n")
+        self.history_box.configure(state="disabled")
 
     def copy_preview(self):
         text = self.preview_var.get()
@@ -342,7 +413,7 @@ class SpotterApp(tk.Tk):
             return
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.history_list.insert(0, f"[CLIPBOARD] {text}")
+        self._log_history(f"[COPIADO] {text}")
         self.status_var.set(f"Copiado: {text}")
 
     def create_pt_marker(self):
@@ -352,18 +423,14 @@ class SpotterApp(tk.Tk):
         if not PTSL_AVAILABLE:
             messagebox.showerror("Error", "La librería py-ptsl no está instalada.")
             return
-
         try:
             with open_engine(company_name="SpotterPT", application_name="SpotterPT") as engine:
                 engine.create_memory_location(name=text, comments="Creado con SpotterPT")
-            self.history_list.insert(0, f"[MARCADOR] {text}")
+            self._log_history(f"[MARCADOR] {text}")
             self.status_var.set(f"Marcador creado en Pro Tools: {text}")
         except Exception as e:
             self.status_var.set("Error al conectar con Pro Tools")
-            messagebox.showerror(
-                "Error de conexión PTSL",
-                f"No se pudo crear el marcador.\n\nAsegúrate de tener Pro Tools abierto con una sesión activa.\n\nDetalle: {e}"
-            )
+            messagebox.showerror("Error PTSL", f"No se pudo crear el marcador.\n\nDetalle: {e}")
 
     def rename_pt_clip(self):
         text = self.preview_var.get()
@@ -372,18 +439,14 @@ class SpotterApp(tk.Tk):
         if not PTSL_AVAILABLE:
             messagebox.showerror("Error", "La librería py-ptsl no está instalada.")
             return
-
         try:
             with open_engine(company_name="SpotterPT", application_name="SpotterPT") as engine:
                 engine.rename_selected_clip(new_name=text)
-            self.history_list.insert(0, f"[CLIP] {text}")
+            self._log_history(f"[CLIP] {text}")
             self.status_var.set(f"Clip renombrado en Pro Tools: {text}")
         except Exception as e:
-            self.status_var.set("Error al renombrar clip en Pro Tools")
-            messagebox.showerror(
-                "Error de conexión PTSL",
-                f"No se pudo renombrar el clip.\n\nAsegúrate de tener un clip seleccionado en Pro Tools.\n\nDetalle: {e}"
-            )
+            self.status_var.set("Error al renombrar clip")
+            messagebox.showerror("Error PTSL", f"No se pudo renombrar el clip.\n\nDetalle: {e}")
 
     def clear_fields(self):
         self.foley_prop.set("")
