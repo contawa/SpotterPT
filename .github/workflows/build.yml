@@ -29,11 +29,11 @@ jobs:
 
       - name: Compilar para macOS
         if: runner.os == 'macOS'
-        run: pyinstaller --windowed --name "SpotterPT" app.py
+        run: pyinstaller --windowed --collect-all customtkinter --name "SpotterPT" app.py
 
       - name: Compilar para Windows
         if: runner.os == 'Windows'
-        run: pyinstaller --onefile --windowed --name "SpotterPT" app.py
+        run: pyinstaller --onefile --windowed --collect-all customtkinter --name "SpotterPT" app.py
 
       - name: Subir ejecutable (Mac)
         if: runner.os == 'macOS'
