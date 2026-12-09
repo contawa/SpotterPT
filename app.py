@@ -1,13 +1,19 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+try:
+    from ptsl import open_engine
+    PTSL_AVAILABLE = True
+except ImportError:
+    PTSL_AVAILABLE = False
+
 
 class SpotterApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("SpotterPT - ADR & Foley")
-        self.geometry("620x640")
-        self.minsize(560, 580)
+        self.geometry("640x660")
+        self.minsize(580, 600)
 
         # Variables de Foley
         self.foley_cat = tk.StringVar(value="FS")
@@ -24,7 +30,11 @@ class SpotterApp(tk.Tk):
 
         # Vista previa y estado
         self.preview_var = tk.StringVar(value="")
-        self.status_var = tk.StringVar(value="Listo para hacer spotting")
+        self.status_var = tk.StringVar(
+            value="PTSL listo para conectar con Pro Tools"
+            if PTSL_AVAILABLE
+            else "Aviso: librería py-ptsl no instalada"
+        )
 
         self._build_ui()
         self._bind_updates()
@@ -64,9 +74,10 @@ class SpotterApp(tk.Tk):
         actions = ttk.Frame(main)
         actions.pack(fill="x", pady=(4, 10))
 
-        ttk.Button(actions, text="Copiar nombre", command=self.copy_preview).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Enviar a Pro Tools (PTSL)", command=self.send_to_pro_tools).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Limpiar campos", command=self.clear_fields).pack(side="right")
+        ttk.Button(actions, text="Crear Marcador (PT)", command=self.create_pt_marker).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Renombrar Clip (PT)", command=self.rename_pt_clip).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Copiar", command=self.copy_preview).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Limpiar", command=self.clear_fields).pack(side="right")
 
         # --- Historial rápido ---
         hist_frame = ttk.LabelFrame(main, text="Historial de la sesión", padding=8)
@@ -184,20 +195,48 @@ class SpotterApp(tk.Tk):
             return
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.history_list.insert(0, text)
-        self.status_var.set(f"Copiado al portapapeles: {text}")
+        self.history_list.insert(0, f"[CLIPBOARD] {text}")
+        self.status_var.set(f"Copiado: {text}")
 
-    def send_to_pro_tools(self):
+    def create_pt_marker(self):
         text = self.preview_var.get()
         if not text:
             return
-        # Aquí conectaremos el cliente gRPC del SDK PTSL de Pro Tools
-        self.history_list.insert(0, f"[PT] {text}")
-        self.status_var.set("Guardado en historial (PTSL pendiente de conectar)")
-        messagebox.showinfo(
-            "Pro Tools PTSL",
-            f"Cue listo para enviar:\n\n{text}\n\n(Siguiente paso: conectar el cliente PTSL para crear el marcador/clip directo en Pro Tools)."
-        )
+        if not PTSL_AVAILABLE:
+            messagebox.showerror("Error", "La librería py-ptsl no está instalada.")
+            return
+
+        try:
+            with open_engine(company_name="SpotterPT", application_name="SpotterPT") as engine:
+                engine.create_memory_location(name=text, comments="Creado con SpotterPT")
+            self.history_list.insert(0, f"[MARCADOR] {text}")
+            self.status_var.set(f"Marcador creado en Pro Tools: {text}")
+        except Exception as e:
+            self.status_var.set("Error al conectar con Pro Tools")
+            messagebox.showerror(
+                "Error de conexión PTSL",
+                f"No se pudo crear el marcador.\n\nAsegúrate de tener Pro Tools abierto con una sesión activa.\n\nDetalle: {e}"
+            )
+
+    def rename_pt_clip(self):
+        text = self.preview_var.get()
+        if not text:
+            return
+        if not PTSL_AVAILABLE:
+            messagebox.showerror("Error", "La librería py-ptsl no está instalada.")
+            return
+
+        try:
+            with open_engine(company_name="SpotterPT", application_name="SpotterPT") as engine:
+                engine.rename_selected_clip(new_name=text)
+            self.history_list.insert(0, f"[CLIP] {text}")
+            self.status_var.set(f"Clip renombrado en Pro Tools: {text}")
+        except Exception as e:
+            self.status_var.set("Error al renombrar clip en Pro Tools")
+            messagebox.showerror(
+                "Error de conexión PTSL",
+                f"No se pudo renombrar el clip.\n\nAsegúrate de tener un clip seleccionado en Pro Tools.\n\nDetalle: {e}"
+            )
 
     def clear_fields(self):
         self.foley_prop.set("")
